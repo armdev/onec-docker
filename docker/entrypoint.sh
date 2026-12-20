@@ -5,7 +5,8 @@
 #                         extra args alone, starting with a key, mean the same
 #   ras    [extra args] - cluster administration server alone
 #   ibsrv  [extra args] - standalone server; on the first start creates an empty file infobase
-#                         for it or takes one from the file in ONEC_INFOBASE_SOURCE,
+#                         for it or takes one from the file in ONEC_INFOBASE_SOURCE
+#                         (.1CD infobase, .dt dump or .cf configuration),
 #                         in the full image also starts the virtual display
 #   any other command   - executed as is
 # Any of them also runs as an arbitrary user given with --user.
@@ -166,7 +167,20 @@ case "$cmd" in
             elif [[ ! -f $source ]]; then
                 die "ONEC_INFOBASE_SOURCE: no file $source"
             else
-                case "$(head -c 8 "$source" | tr -d '\0')" in
+                magic=$(head -c 8 "$source" | tr -d '\0')
+                # A configuration file .cf is a container that starts with ff ff ff 7f
+                if [[ $(head -c 4 "$source" | od -An -tx1 | tr -d ' \n') == ffffff7f ]]; then
+                    magic=cf
+                fi
+                case "$magic" in
+                    cf)
+                        echo "entrypoint: creating the infobase from the configuration $source"
+                        if ! "$ONEC_HOME/ibcmd" infobase create --data="$data" --load="$source" \
+                            --apply --force; then
+                            rm -rf "$data"
+                            die "ONEC_INFOBASE_SOURCE: cannot create the infobase from $source"
+                        fi
+                        ;;
                     1CDBMSV8)
                         # Copied under another name first, so an interrupted copy is not taken
                         # for the infobase on the next start
@@ -182,7 +196,7 @@ case "$cmd" in
                         fi
                         ;;
                     *)
-                        die "ONEC_INFOBASE_SOURCE: $source is neither a file infobase nor a dump"
+                        die "ONEC_INFOBASE_SOURCE: $source is not a file infobase, a dump or a configuration file"
                         ;;
                 esac
             fi

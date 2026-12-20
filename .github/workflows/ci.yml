@@ -28,9 +28,20 @@ jobs:
         with:
           persist-credentials: false
       - name: Hadolint
-        run: docker run --rm -v "$PWD:/work" -w /work hadolint/hadolint:v2.15.1 /bin/hadolint Dockerfile
+        run: docker run --rm -v "$PWD:/work" -w /work hadolint/hadolint:v2.15.1 /bin/hadolint Dockerfile ai/Dockerfile
       - name: ShellCheck
-        run: docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.11.0 docker/*.sh tests/*.sh
+        run: docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.11.0 -x docker/*.sh tests/*.sh scripts/*.sh
+
+  # The MCP server, the seeder and the agent against the mock of 1C:Accounting: needs no platform
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: End-to-end test on the mock
+        run: make test-e2e
 
   build-and-push-image:
     # The tag of the images, such as 8.3.27.2342 or 8.3.27.2342-edt-2026.2.2

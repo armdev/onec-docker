@@ -1,0 +1,12 @@
+# Gives the ollama service the NVIDIA GPUs of the host. Needs the NVIDIA Container Toolkit.
+# The Makefile adds this file with OLLAMA_GPU=nvidia in .env, or by hand:
+#   docker compose -f compose.yaml -f compose.gpu.yaml up -d
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
