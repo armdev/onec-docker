@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import sys
+from datetime import date
 from typing import Any
 
 import httpx
@@ -24,6 +25,11 @@ from .prompts import ACCOUNTANT_PROMPT
 
 # A tool result longer than this is cut, so it fits the context of a small model
 MAX_TOOL_CHARS = 12000
+
+
+def system_prompt() -> str:
+    """The accountant prompt with today's date: without it a model guesses the date."""
+    return f"{ACCOUNTANT_PROMPT}\nToday is {date.today().isoformat()}; use it for «now», «this year», «last month».\n"
 
 
 def ollama_tools(tools: list[Any]) -> list[dict[str, Any]]:
@@ -105,7 +111,7 @@ class Agent:
         self.max_steps = max_steps
         self.verbose = verbose
         self.tools: list[dict[str, Any]] = []
-        self.messages: list[dict[str, Any]] = [{"role": "system", "content": ACCOUNTANT_PROMPT}]
+        self.messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt()}]
 
     async def start(self) -> None:
         listed = await self.client.list_tools()
