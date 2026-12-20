@@ -10,6 +10,7 @@ It is a stand-in for trying the MCP server and the agent without a 1C license, n
 of the accounting rules of the configuration.
 
 Run with:  python -m onec_ai.mock.server   (listens on :8314, like ibsrv)
+The page at / shows the data: catalogs, documents, postings and accounting reports.
 """
 
 from __future__ import annotations
@@ -22,12 +23,13 @@ import threading
 import uuid
 from collections import defaultdict
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 from .filter import FilterError, compile_filter
@@ -93,8 +95,9 @@ class Store:
         for entity, rows in INITIAL.items():
             for row in rows:
                 self.create(entity, row, save=False)
-        # The opening balance: the capital on the bank account at the start of the year
-        start = date.today().replace(month=1, day=1).isoformat() + "T00:00:00"
+        # The opening balance: the capital on the bank account, entered on the last day of
+        # the previous year, as 1C enters opening balances, so the year starts with it
+        start = date(date.today().year - 1, 12, 31).isoformat() + "T00:00:00"
         self.entries.append(
             self._entry(start, "", "", "51", "80.09", 500000.0, content="Ввод начальных остатков")
         )
@@ -596,11 +599,11 @@ def create_app(store: Store | None = None) -> Starlette:
         except (ValueError, json.JSONDecodeError) as exc:
             return _error(400, f"Ошибка разбора запроса: {exc}")
 
+    page = (Path(__file__).with_name("ui.html")).read_text(encoding="utf-8")
+
     async def root(request: Request) -> Response:
-        return PlainTextResponse(
-            "Mock of the 1C:Enterprise standard OData interface. "
-            f"The service is at {BASE_PATH}/\n"
-        )
+        """A page to browse the data of the mock: catalogs, documents and reports."""
+        return HTMLResponse(page)
 
     methods = ["GET", "POST", "PATCH", "PUT", "MERGE", "DELETE"]
     return Starlette(

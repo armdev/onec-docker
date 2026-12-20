@@ -99,6 +99,13 @@ def test_metadata_and_errors(odata_url: str) -> None:
 # --- Seeding -------------------------------------------------------------------------------
 
 
+def test_mock_page(odata_url: str) -> None:
+    page = httpx.get(odata_url.removesuffix("/odata/standard.odata") + "/")
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert "Оборотно-сальдовая ведомость" in page.text
+
+
 def test_seed_is_idempotent(seeded: str) -> None:
     spec = json.loads(SEED.read_text(encoding="utf-8"))
     with OData(seeded) as od:
