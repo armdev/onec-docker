@@ -190,6 +190,10 @@ done
 echo
 if [[ $failures -gt 0 ]]; then
     echo "${C_FAIL}$failures problem(s) to fix before 'make up'.${C_OFF}"
+    if [[ $backend == 1c ]]; then
+        echo "No 1C distribution at hand? Try the whole stack on the mock of 1C:Accounting:"
+        echo "  make env ONEC_BACKEND=mock && make up"
+    fi
     # make env only reports them, make check (run by make up) stops on them
     [[ $check_only == true ]] && exit 1
     exit 0
