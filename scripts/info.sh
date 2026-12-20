@@ -34,6 +34,7 @@ COMPOSE_PROFILES='*' compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Sta
 
 title "Endpoints on this machine"
 if [[ $backend == mock ]]; then
+    printf '  %-16s %s\n' "1C (mock) page" "http://localhost:$accounting_port   (catalogs, documents, reports)"
     printf '  %-16s %s\n' "1C (mock) OData" "http://localhost:$accounting_port/odata/standard.odata"
 else
     printf '  %-16s %s\n' "1C web client" "http://localhost:$accounting_port"

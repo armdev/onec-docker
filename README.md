@@ -421,7 +421,11 @@ The stack runs 1C:Бухгалтерия предприятия (1C:Accounting),
 - `ollama` runs the local model, `agent` is a chat with an accountant assistant on it that
   uses the tools of the MCP server.
 - `accounting-mock` stands in for `accounting` when there is no platform or license: it
-  answers the same OData requests and posts documents into a simplified general ledger.
+  answers the same OData requests and posts documents into a simplified general ledger. Its
+  page at http://localhost:8314 shows the data: catalogs, documents with their goods,
+  postings, account balances, the trial balance and debts with counterparties. It refreshes
+  every three seconds and highlights new objects, so what the agent creates shows up at once.
+  It is not the interface of 1C, only a view of the data.
 
 Everything is driven by `make`:
 
@@ -451,7 +455,8 @@ make ask Q="Кто из покупателей нам должен и сколь
 make agent
 ```
 
-The first `make up` pulls the model, `qwen2.5:7b` by default, about 4.7 GB.
+The first `make up` pulls the model, `qwen2.5:7b` by default, about 4.7 GB. The data is seen at
+http://localhost:8314 while the agent works with it.
 
 ### Running 1C:Accounting
 

@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1С:Бухгалтерия — имитация</title>
+<style>
+  :root {
+    --bg: #f4f3ef;
+    --panel: #ffffff;
+    --line: #e3e0d6;
+    --line-strong: #cfcabb;
+    --text: #23221e;
+    --muted: #6d6a60;
+    --accent: #f2c94c;
+    --accent-soft: #fdf3cf;
+    --accent-ink: #4a3b00;
+    --select: #fff4c4;
+    --fresh: #d9f2df;
+    --pos: #1d7a3a;
+    --neg: #b3261e;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 18px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-bottom: 1px solid #d9ad2a;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  header .tag {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .55);
+  }
+  header .spacer { flex: 1; }
+  header label { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+  header .status { font-size: 12px; opacity: .8; min-width: 150px; text-align: right; }
+  .layout { flex: 1; display: grid; grid-template-columns: 250px 1fr; min-height: 0; }
+  nav {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 10px 0 20px;
+  }
+  nav h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--muted);
+    margin: 14px 16px 4px;
+    font-weight: 600;
+  }
+  nav button {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    border: 0;
+    background: none;
+    text-align: left;
+    padding: 6px 16px;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  nav button:hover { background: var(--bg); }
+  nav button.active { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+  nav .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .toolbar h2 { font-size: 18px; margin: 0 8px 0 0; font-weight: 650; }
+  .toolbar input {
+    font: inherit;
+    padding: 5px 9px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: #fff;
+  }
+  .toolbar .hint { color: var(--muted); font-size: 12px; }
+  .content { flex: 1; display: grid; grid-template-columns: 1fr; min-height: 0; }
+  .content.with-detail { grid-template-columns: 1fr 440px; }
+  .table-wrap { overflow: auto; min-height: 0; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th {
+    position: sticky;
+    top: 0;
+    background: #faf9f5;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line-strong);
+    white-space: nowrap;
+    z-index: 1;
+  }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.code { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  tbody tr { cursor: default; }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: #fbfaf6; }
+  tbody tr.selected { background: var(--select); }
+  tbody tr.fresh { animation: fresh 4s ease-out; }
+  @keyframes fresh { from { background: var(--fresh); } to { background: transparent; } }
+  tr.sub td { color: var(--muted); }
+  tr.sub td:first-child { padding-left: 28px; }
+  tr.total td { font-weight: 650; border-top: 1px solid var(--line-strong); background: #faf9f5; }
+  .posted { color: var(--pos); font-weight: 700; }
+  .unposted { color: var(--muted); }
+  .neg { color: var(--neg); }
+  .pos { color: var(--pos); }
+  .empty, .error { padding: 40px 18px; color: var(--muted); }
+  .error { color: var(--neg); }
+  .empty code { background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; color: var(--accent-ink); }
+  aside {
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    overflow-y: auto;
+    padding: 14px 16px 24px;
+  }
+  aside h3 { margin: 0 0 2px; font-size: 16px; }
+  aside .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; word-break: break-all; }
+  aside dl { display: grid; grid-template-columns: minmax(120px, 42%) 1fr; gap: 4px 12px; margin: 0 0 14px; }
+  aside dt { color: var(--muted); }
+  aside dd { margin: 0; word-break: break-word; }
+  aside h4 { margin: 16px 0 6px; font-size: 13px; }
+  aside table { font-size: 12px; }
+  aside th, aside td { padding: 4px 6px; }
+  aside .close { float: right; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--muted); line-height: 1; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    nav { max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .content.with-detail { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>1С:Бухгалтерия предприятия</h1>
+  <span class="tag">имитация · данные OData</span>
+  <span class="spacer"></span>
+  <label><input type="checkbox" id="auto" checked> Автообновление</label>
+  <span class="status" id="status">Загрузка…</span>
+</header>
+<div class="layout">
+  <nav id="nav"></nav>
+  <main>
+    <div class="toolbar" id="toolbar"></div>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+<script>
+"use strict";
+const BASE = "/odata/standard.odata";
+const EMPTY = "00000000-0000-0000-0000-000000000000";
+const REGISTER = "AccountingRegister_Хозрасчетный";
+const CHART = "ChartOfAccounts_Хозрасчетный";
+const REFRESH_MS = 3000;
+
+const REPORTS = [
+  { id: "balances", title: "Остатки по счетам" },
+  { id: "trial", title: "Оборотно-сальдовая ведомость" },
+  { id: "settlements", title: "Взаиморасчеты с контрагентами" },
+  { id: "entries", title: "Проводки" },
+];
+const FIELD_TITLES = {
+  Code: "Код", Description: "Наименование", Number: "Номер", Date: "Дата", Posted: "Проведен",
+  DeletionMark: "Пометка удаления", Owner_Key: "Владелец", Parent_Key: "Родитель",
+  LineNumber: "N", IsFolder: "Группа", Type: "Вид", Order: "Порядок", OffBalance: "Забалансовый",
+};
+const HIDDEN = new Set(["Ref_Key", "DataVersion", "Predefined", "PredefinedDataName", "DeletionMark", "IsFolder"]);
+
+const state = {
+  sets: [],           // entity set names
+  data: {},           // entity set -> rows
+  names: {},          // Ref_Key -> presentation
+  known: null,        // keys seen on the previous load
+  fresh: new Map(),   // key -> time it appeared
+  view: { kind: "set", name: "Document_РеализацияТоваровУслуг" },
+  selected: null,     // { set, key }
+  search: "",
+  date: today(),
+  start: today().slice(0, 4) + "-01-01",
+  end: today(),
+};
+
+// --- Helpers --------------------------------------------------------------------------
+
+function today() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+function addDays(iso, days) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+async function api(path) {
+  const url = BASE + "/" + path + (path.includes("?") ? "&" : "?") + "$format=json";
+  const response = await fetch(url);
+  if (!response.ok) {
+    let message = response.status + " " + response.statusText;
+    try { message = (await response.json())["odata.error"].message.value; } catch (e) { /* not JSON */ }
+    throw new Error(message);
+  }
+  return response.json();
+}
+// CamelCase names of 1C objects to words: РеализацияТоваровУслуг -> Реализация товаров услуг
+function words(name) {
+  if (name === name.toUpperCase()) return name;  // ИНН, КПП
+  const text = name
+    .replace(/([а-яёa-z0-9])([А-ЯЁA-Z])/g, "$1 $2")
+    .replace(/([А-ЯЁA-Z])([А-ЯЁA-Z][а-яёa-z])/g, "$1 $2");
+  return text.charAt(0) + text.slice(1).toLowerCase();
+}
+function setTitle(set) {
+  if (set === CHART) return "План счетов";
+  return words(set.split("_").slice(1).join("_"));
+}
+function fieldTitle(field) {
+  if (FIELD_TITLES[field]) return FIELD_TITLES[field];
+  return words(field.replace(/_Key$/, ""));
+}
+function isEmpty(value) {
+  return value === null || value === undefined || value === "" || value === false || value === 0
+    || value === EMPTY || value === "0001-01-01T00:00:00";
+}
+const money = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const plain = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
+function formatDate(value, withTime) {
+  if (!value || value.startsWith("0001")) return "";
+  const [d, t] = value.split("T");
+  const [y, m, day] = d.split("-");
+  const time = t && t !== "00:00:00" && withTime ? " " + t.slice(0, 5) : "";
+  return `${day}.${m}.${y}${time}`;
+}
+function formatValue(field, value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "Да" : "";
+  if (typeof value === "number") {
+    return /Сумма|Цена|НДС|Amount/.test(field) ? money.format(value) : plain.format(value);
+  }
+  if (field.endsWith("_Key")) return value === EMPTY ? "" : (state.names[value] || value);
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return formatDate(value, true);
+  // Values of enumerations: ЮридическоеЛицо -> Юридическое лицо
+  if (/^[А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)+$/.test(value)) return words(value);
+  return value;
+}
+function codeOrder(a, b) {
+  const pa = String(a).split("."), pb = String(b).split(".");
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? "", y = pb[i] ?? "";
+    if (x === y) continue;
+    const nx = Number(x), ny = Number(y);
+    if (!isNaN(nx) && !isNaN(ny) && x !== "" && y !== "") return nx - ny;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+function amount(value, cls) {
+  return el("td", { class: "num" + (cls ? " " + cls : "") }, value ? money.format(value) : "");
+}
+
+// --- Loading --------------------------------------------------------------------------
+
+async function load() {
+  const service = await api("");
+  state.sets = service.value.map(v => v.name);
+  const sets = state.sets.filter(s => !s.startsWith("AccountingRegister_"));
+  const results = await Promise.all(sets.map(s => api(s).then(r => r.value)));
+  const names = {};
+  const keys = new Set();
+  sets.forEach((set, i) => {
+    state.data[set] = results[i];
+    for (const row of results[i]) {
+      keys.add(row.Ref_Key);
+      if (set.startsWith("Document_")) {
+        names[row.Ref_Key] = `${setTitle(set)} № ${row.Number} от ${formatDate(row.Date)}`;
+      } else if (set === CHART) {
+        names[row.Ref_Key] = row.Code;
+      } else {
+        names[row.Ref_Key] = row.Description || row.Code || row.Ref_Key;
+      }
+    }
+  });
+  state.names = names;
+  if (state.known) {
+    for (const key of keys) if (!state.known.has(key)) state.fresh.set(key, Date.now());
+  }
+  state.known = keys;
+  // Shown in one render only, so the highlight does not flash again on the next refresh
+  for (const [key, time] of state.fresh) if (Date.now() - time > REFRESH_MS - 100) state.fresh.delete(key);
+}
+
+async function refresh() {
+  const status = document.getElementById("status");
+  // A re-render would close an open date picker
+  if (document.activeElement && document.activeElement.type === "date") return;
+  try {
+    await load();
+    renderNav();
+    await renderView();
+    status.textContent = "Обновлено " + new Date().toLocaleTimeString("ru-RU");
+  } catch (error) {
+    status.textContent = "Нет связи с сервером";
+    const content = document.getElementById("content");
+    content.replaceChildren(el("div", { class: "error" }, "Ошибка: " + error.message));
+  }
+}
+
+// --- Navigation -----------------------------------------------------------------------
+
+function renderNav() {
+  const nav = document.getElementById("nav");
+  const button = (view, title, count) => {
+    const active = state.view.kind === view.kind && state.view.name === view.name;
+    return el("button", {
+      class: active ? "active" : "",
+      onclick: () => {
+        state.view = view;
+        state.selected = null;
+        state.search = "";
+        renderNav();
+        renderView();
+      },
+    }, el("span", {}, title), count === undefined ? null : el("span", { class: "count" }, count));
+  };
+  const group = (title, filter) => {
+    const sets = state.sets.filter(filter).sort((a, b) => setTitle(a).localeCompare(setTitle(b), "ru"));
+    if (!sets.length) return [];
+    return [el("h2", {}, title), ...sets.map(s => button({ kind: "set", name: s }, setTitle(s), (state.data[s] || []).length))];
+  };
+  nav.replaceChildren(
+    ...group("Документы", s => s.startsWith("Document_")),
+    ...group("Справочники", s => s.startsWith("Catalog_")),
+    ...group("Планы счетов", s => s.startsWith("ChartOfAccounts_")),
+    el("h2", {}, "Отчеты"),
+    ...REPORTS.map(r => button({ kind: "report", name: r.id }, r.title)),
+  );
+}
+
+// --- Views ----------------------------------------------------------------------------
+
+async function renderView() {
+  const content = document.getElementById("content");
+  const previous = content.querySelector(".table-wrap");
+  const scroll = previous ? previous.scrollTop : 0;
+  const searching = document.activeElement && document.activeElement.type === "search";
+  let nodes;
+  try {
+    nodes = state.view.kind === "set" ? renderSet(state.view.name) : await renderReport(state.view.name);
+  } catch (error) {
+    nodes = { toolbar: [el("h2", {}, "Ошибка")], body: el("div", { class: "error" }, error.message) };
+  }
+  document.getElementById("toolbar").replaceChildren(...nodes.toolbar);
+  const wrap = el("div", { class: "table-wrap" }, nodes.body);
+  const detail = state.view.kind === "set" ? renderDetail() : null;
+  content.className = "content" + (detail ? " with-detail" : "");
+  content.replaceChildren(wrap, ...(detail ? [detail] : []));
+  wrap.scrollTop = scroll;
+  const box = document.querySelector(".toolbar input[type=search]");
+  if (searching && box) {
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+}
+
+function searchBox() {
+  const input = el("input", { type: "search", placeholder: "Поиск", value: state.search });
+  input.addEventListener("input", () => {
+    state.search = input.value;
+    renderView();
+  });
+  return input;
+}
+
+function renderSet(set) {
+  const all = state.data[set] || [];
+  const isDoc = set.startsWith("Document_");
+  let rows = all.slice();
+  if (state.search) {
+    const needle = state.search.toLowerCase();
+    rows = rows.filter(r => Object.entries(r).some(([f, v]) =>
+      !Array.isArray(v) && String(formatValue(f, v)).toLowerCase().includes(needle)));
+  }
+  if (isDoc) rows.sort((a, b) => (b.Date || "").localeCompare(a.Date || ""));
+  else if (set === CHART) rows.sort((a, b) => codeOrder(a.Code, b.Code));
+  else rows.sort((a, b) => String(a.Description).localeCompare(String(b.Description), "ru"));
+
+  // Columns: the first ones of the kind, then every field filled in at least one row
+  const first = isDoc ? ["Posted", "Number", "Date"] : set === CHART ? ["Code", "Description"] : ["Description", "Code"];
+  const fields = new Set();
+  for (const row of all) {
+    for (const [f, v] of Object.entries(row)) {
+      if (!HIDDEN.has(f) && !Array.isArray(v) && !isEmpty(v)) fields.add(f);
+    }
+  }
+  const columns = [...first.filter(f => fields.has(f) || f === "Posted"), ...[...fields].filter(f => !first.includes(f))];
+
+  const toolbar = [
+    el("h2", {}, setTitle(set)),
+    searchBox(),
+    el("span", { class: "hint" }, `${rows.length} из ${all.length}` + (all.length ? " · нажмите строку, чтобы открыть" : "")),
+  ];
+  if (!all.length) {
+    return { toolbar, body: el("div", { class: "empty" }, "Пока пусто. Добавьте тестовые данные: ", el("code", {}, "make seed"), " или попросите агента.") };
+  }
+  const head = el("tr", {}, columns.map(f => el("th", { class: typeof all[0][f] === "number" ? "num" : "" }, f === "Posted" ? "" : fieldTitle(f))));
+  const body = rows.map(row => {
+    const selected = state.selected && state.selected.key === row.Ref_Key;
+    const cls = ["clickable", selected ? "selected" : "", state.fresh.has(row.Ref_Key) ? "fresh" : ""].join(" ");
+    return el("tr", {
+      class: cls,
+      onclick: () => { state.selected = { set, key: row.Ref_Key }; renderView(); },
+    }, columns.map(f => {
+      if (f === "Posted") {
+        return el("td", { class: row.Posted ? "posted" : "unposted", title: row.Posted ? "Проведен" : "Не проведен" }, row.Posted ? "✓" : "○");
+      }
+      const value = row[f];
+      const cls = typeof value === "number" ? "num" : f === "Code" || f === "Number" ? "code" : "";
+      return el("td", { class: cls }, formatValue(f, value));
+    }));
+  });
+  return { toolbar, body: el("table", {}, el("thead", {}, head), el("tbody", {}, body)) };
+}
+
+function renderDetail() {
+  if (!state.selected) return null;
+  const row = (state.data[state.selected.set] || []).find(r => r.Ref_Key === state.selected.key);
+  if (!row) return null;
+  const set = state.selected.set;
+  const title = state.names[row.Ref_Key] || row.Description || row.Number;
+  const scalars = Object.entries(row).filter(([f, v]) => !Array.isArray(v) && !["DataVersion"].includes(f) && !isEmpty(v));
+  const tables = Object.entries(row).filter(([, v]) => Array.isArray(v));
+  return el("aside", {},
+    el("button", { class: "close", title: "Закрыть", onclick: () => { state.selected = null; renderView(); } }, "×"),
+    el("h3", {}, set === CHART ? `${row.Code} ${row.Description}` : title),
+    el("div", { class: "sub" }, setTitle(set) + " · " + row.Ref_Key),
+    el("dl", {}, scalars.filter(([f]) => f !== "Ref_Key").map(([f, v]) => [el("dt", {}, fieldTitle(f)), el("dd", {}, formatValue(f, v))])),
+    tables.map(([name, rows]) => {
+      if (!rows.length) return null;
+      const cols = Object.keys(rows[0]).filter(f => rows.some(r => !isEmpty(r[f])));
+      return [
+        el("h4", {}, words(name)),
+        el("table", {},
+          el("thead", {}, el("tr", {}, cols.map(f => el("th", { class: typeof rows[0][f] === "number" ? "num" : "" }, fieldTitle(f))))),
+          el("tbody", {}, rows.map(r => el("tr", {}, cols.map(f =>
+            el("td", { class: typeof r[f] === "number" ? "num" : "" }, formatValue(f, r[f])))))),
+        ),
+      ];
+    }),
+  );
+}
+
+// --- Reports --------------------------------------------------------------------------
+
+function dateInput(label, key) {
+  const input = el("input", { type: "date", value: state[key] });
+  input.addEventListener("change", () => { if (input.value) { state[key] = input.value; renderView(); } });
+  return el("label", { class: "hint" }, label + " ", input);
+}
+function accountsByKey() {
+  const map = {};
+  for (const a of state.data[CHART] || []) map[a.Ref_Key] = a;
+  return map;
+}
+function counterpartyName(row) {
+  const key = row.ExtDimension1;
+  return key && key !== EMPTY ? (state.names[key] || key) : "";
+}
+
+async function renderReport(id) {
+  const title = REPORTS.find(r => r.id === id).title;
+  const accounts = accountsByKey();
+  if (id === "balances" || id === "settlements") {
+    const period = addDays(state.date, 1) + "T00:00:00";
+    const rows = (await api(`${REGISTER}/Balance(Period=datetime'${period}')`)).value;
+    const toolbar = [el("h2", {}, title), dateInput("на конец дня", "date")];
+    return { toolbar, body: id === "balances" ? balancesTable(rows, accounts) : settlementsTable(rows, accounts) };
+  }
+  if (id === "trial") {
+    const rows = (await api(`${REGISTER}/BalanceAndTurnovers(StartPeriod=datetime'${state.start}T00:00:00',EndPeriod=datetime'${state.end}T23:59:59')`)).value;
+    const toolbar = [el("h2", {}, title), dateInput("с", "start"), dateInput("по", "end")];
+    return { toolbar, body: trialTable(rows, accounts) };
+  }
+  const rows = (await api(REGISTER)).value;
+  return { toolbar: [el("h2", {}, title), el("span", { class: "hint" }, `${rows.length} записей`)], body: entriesTable(rows, accounts) };
+}
+
+function emptyReport() {
+  return el("div", { class: "empty" }, "Нет движений. Добавьте и проведите документы: ", el("code", {}, "make seed"), ".");
+}
+
+function balancesTable(rows, accounts) {
+  const groups = new Map();
+  for (const r of rows) {
+    const g = groups.get(r.Account_Key) || { net: 0, subs: [] };
+    g.net += r.СуммаBalance;
+    if (counterpartyName(r)) g.subs.push(r);
+    groups.set(r.Account_Key, g);
+  }
+  const keys = [...groups.keys()].sort((a, b) => codeOrder(accounts[a]?.Code, accounts[b]?.Code));
+  if (!keys.length) return emptyReport();
+  let dr = 0, cr = 0;
+  const body = [];
+  for (const key of keys) {
+    const g = groups.get(key);
+    const acc = accounts[key] || {};
+    dr += Math.max(g.net, 0); cr += Math.max(-g.net, 0);
+    body.push(el("tr", {}, el("td", { class: "code" }, acc.Code), el("td", {}, acc.Description), amount(Math.max(g.net, 0)), amount(Math.max(-g.net, 0))));
+    for (const s of g.subs.sort((a, b) => counterpartyName(a).localeCompare(counterpartyName(b), "ru"))) {
+      body.push(el("tr", { class: "sub" }, el("td", {}, ""), el("td", {}, counterpartyName(s)), amount(s.СуммаBalanceDr), amount(s.СуммаBalanceCr)));
+    }
+  }
+  body.push(el("tr", { class: "total" }, el("td", {}, ""), el("td", {}, "Итого"), amount(dr), amount(cr)));
+  return el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Счет"), el("th", {}, "Наименование / аналитика"), el("th", { class: "num" }, "Дебет"), el("th", { class: "num" }, "Кредит"))),
+    el("tbody", {}, body));
+}
+
+function settlementsTable(rows, accounts) {
+  const lines = rows
+    .filter(r => /^(60|62|76)\./.test(accounts[r.Account_Key]?.Code || "") && counterpartyName(r))
+    .map(r => ({ name: counterpartyName(r), acc: accounts[r.Account_Key], net: r.СуммаBalance }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru") || codeOrder(a.acc.Code, b.acc.Code));
+  if (!lines.length) return emptyReport();
+  let owedToUs = 0, weOwe = 0;
+  const body = lines.map(l => {
+    owedToUs += Math.max(l.net, 0); weOwe += Math.max(-l.net, 0);
+    return el("tr", {}, el("td", {}, l.name), el("td", { class: "code" }, l.acc.Code), el("td", {}, l.acc.Description),
+      amount(Math.max(l.net, 0), "pos"), amount(Math.max(-l.net, 0), "neg"));
+  });
+  body.push(el("tr", { class: "total" }, el("td", {}, "Итого"), el("td", {}, ""), el("td", {}, ""), amount(owedToUs, "pos"), amount(weOwe, "neg")));
+  return el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Контрагент"), el("th", {}, "Счет"), el("th", {}, ""), el("th", { class: "num" }, "Нам должны"), el("th", { class: "num" }, "Мы должны"))),
+    el("tbody", {}, body));
+}
+
+function trialTable(rows, accounts) {
+  const fields = ["СуммаOpeningBalanceDr", "СуммаOpeningBalanceCr", "СуммаTurnoverDr", "СуммаTurnoverCr", "СуммаClosingBalanceDr", "СуммаClosingBalanceCr"];
+  const groups = new Map();
+  for (const r of rows) {
+    const g = groups.get(r.Account_Key) || Object.fromEntries(fields.map(f => [f, 0]));
+    for (const f of fields) g[f] += r[f] || 0;
+    groups.set(r.Account_Key, g);
+  }
+  const keys = [...groups.keys()].sort((a, b) => codeOrder(accounts[a]?.Code, accounts[b]?.Code));
+  if (!keys.length) return emptyReport();
+  const totals = Object.fromEntries(fields.map(f => [f, 0]));
+  const body = keys.map(key => {
+    const g = groups.get(key);
+    const acc = accounts[key] || {};
+    for (const f of fields) totals[f] += g[f];
+    return el("tr", {}, el("td", { class: "code" }, acc.Code), el("td", {}, acc.Description), fields.map(f => amount(g[f])));
+  });
+  body.push(el("tr", { class: "total" }, el("td", {}, ""), el("td", {}, "Итого"), fields.map(f => amount(totals[f]))));
+  return el("table", {},
+    el("thead", {},
+      el("tr", {}, el("th", { rowspan: 2 }, "Счет"), el("th", { rowspan: 2 }, "Наименование"),
+        el("th", { colspan: 2, class: "num" }, "Сальдо на начало"), el("th", { colspan: 2, class: "num" }, "Обороты за период"),
+        el("th", { colspan: 2, class: "num" }, "Сальдо на конец")),
+      el("tr", {}, ["Дебет", "Кредит", "Дебет", "Кредит", "Дебет", "Кредит"].map(t => el("th", { class: "num" }, t)))),
+    el("tbody", {}, body));
+}
+
+function entriesTable(rows, accounts) {
+  if (!rows.length) return emptyReport();
+  rows = rows.slice().sort((a, b) => b.Period.localeCompare(a.Period));
+  return el("table", {},
+    el("thead", {}, el("tr", {}, ["Дата", "Документ", "Дт", "Кт", "Сумма", "Содержание"].map((t, i) => el("th", { class: i === 4 ? "num" : "" }, t)))),
+    el("tbody", {}, rows.map(r => el("tr", {},
+      el("td", {}, formatDate(r.Period)),
+      el("td", {}, r.Recorder ? (state.names[r.Recorder] || r.Recorder) : "Ввод остатков"),
+      el("td", { class: "code" }, accounts[r.AccountDr_Key]?.Code || ""),
+      el("td", { class: "code" }, accounts[r.AccountCr_Key]?.Code || ""),
+      amount(r.Сумма),
+      el("td", {}, r.Содержание)))));
+}
+
+// --- Start ----------------------------------------------------------------------------
+
+let timer = null;
+function schedule() {
+  clearInterval(timer);
+  if (document.getElementById("auto").checked) timer = setInterval(refresh, REFRESH_MS);
+}
+document.getElementById("auto").addEventListener("change", schedule);
+refresh().then(schedule);
+</script>
+</body>
+</html>
