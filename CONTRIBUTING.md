@@ -66,6 +66,23 @@ docker run --rm -v "$PWD:/work" -w /work hadolint/hadolint:v2.15.1 /bin/hadolint
 docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.11.0 docker/*.sh tests/*.sh
 ```
 
+## The AI part
+
+The MCP server, the agent, the seeder and the mock of 1C:Accounting are a Python package in
+`ai/`, built into the image `onec-ai` by `ai/Dockerfile`. The mock answers the OData requests of
+the tools the way an infobase does, so the whole chain is tested without the platform:
+
+```sh
+make test       # unit tests in the image
+make test-e2e   # the stack on the mock in a separate compose project: seed, MCP over HTTP
+```
+
+`make test-e2e` uses ports 18314 and 18000, so it runs next to a started stack. With
+`E2E_AGENT=yes` it also asks the agent a question, which needs a running Ollama with the model.
+The `ai` job of the CI runs `make test-e2e`. A tool added to `ai/onec_ai/mcp_server.py` should be
+tested against the mock in `ai/tests/test_stack.py`; if the mock lacks the objects it needs, they
+go into `ai/onec_ai/mock/schema.py`.
+
 ## CI
 
 The [CI](.github/workflows/ci.yml) workflow runs the linters, builds the images and runs

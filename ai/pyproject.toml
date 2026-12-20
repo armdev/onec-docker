@@ -1,0 +1,31 @@
+[project]
+name = "onec-ai"
+version = "0.1.0"
+description = "MCP server, seeder and Ollama agent for 1C:Enterprise over OData"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==2.4.0",
+    "httpx>=0.28,<1",
+    "starlette>=0.40",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+onec-mcp = "onec_ai.mcp_server:main"
+onec-agent = "onec_ai.agent:main"
+onec-seed = "onec_ai.seed:main"
+onec-mock = "onec_ai.mock.server:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["onec_ai*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

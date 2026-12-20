@@ -11,6 +11,10 @@ environments: it is easy to start, to recreate from scratch or to move to anothe
 version. The `full` image runs the same server with the platform clients and a virtual display.
 The `server-edt` and `full-edt` images add 1C:EDT to `server` and `full`.
 
+The stack can also run 1C:Accounting with an AI agent: an MCP server over its OData interface,
+a local Ollama model and test data, all started with `make up`, see
+[AI agent for 1C:Accounting](#ai-agent-for-1caccounting).
+
 The stack has no DBMS, so server infobases need a separate PostgreSQL or Microsoft SQL Server.
 
 > [!WARNING]
@@ -396,6 +400,195 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" onec-devops/1cv8-serv
     ibcmd infobase create --db-path=/tmp/ib --import=/tmp/xml
     ibcmd infobase config save --db-path=/tmp/ib /work/my-project.cf'
 ```
+
+## AI agent for 1C:Accounting
+
+The stack runs 1C:Бухгалтерия предприятия (1C:Accounting), or any other configuration, on the
+[standalone server](#standalone-server) and connects AI agents to it:
+
+```
+ Ollama (local model) ◄── agent ──► MCP server ──► OData of the infobase ──► ibsrv: 1C:Accounting
+                                       ▲                                      (or its mock)
+                 Claude Code, Claude Desktop, Cursor, any MCP client
+```
+
+- `accounting` runs the infobase with `ibsrv` and publishes it over HTTP: the web client at
+  http://localhost:8314 and the standard OData interface the MCP server reads and writes.
+- `mcp` is an [MCP](https://modelcontextprotocol.io) server at http://localhost:8000/mcp. Its
+  tools query catalogs, documents and registers, create and post documents, and give ready
+  accounting reports: account balances, the trial balance («оборотно-сальдовая ведомость»)
+  and debts with counterparties.
+- `ollama` runs the local model, `agent` is a chat with an accountant assistant on it that
+  uses the tools of the MCP server.
+- `accounting-mock` stands in for `accounting` when there is no platform or license: it
+  answers the same OData requests and posts documents into a simplified general ledger.
+
+Everything is driven by `make`:
+
+| Command | What it does |
+|---|---|
+| `make env` | Creates `.env` from `.env.example`, writes the settings given on the command line, such as `make env ONEC_BACKEND=mock`, and checks the setup: Docker, the platform archive, the infobase file, Ollama, free ports. |
+| `make up` | Builds the missing images, starts the stack, waits until every service is healthy, pulls the model and runs `make info`. |
+| `make info` | The settings, the containers, the URLs and a check of every part from inside the stack: OData, MCP and Ollama. |
+| `make seed` | Adds test data: a warehouse, five counterparties with contracts, six goods, two purchases, three sales and two bank payments, all posted. |
+| `make agent` | An interactive chat with the agent. `make ask Q="..."` asks one question. |
+| `make mcp-config` | How to connect Claude Code, Claude Desktop or Cursor to the MCP server. |
+| `make logs`, `make ps`, `make down`, `make shell` | The usual compose commands for the stack. |
+| `make test`, `make test-e2e` | Unit tests, and an end-to-end run on the mock in a separate compose project. |
+| `make reset CONFIRM=yes` | Deletes the infobase, the mock data and the pulled models. |
+
+`make help` lists all of them.
+
+### Trying it without 1C
+
+The mock needs no distribution and no license, only Docker:
+
+```sh
+make env ONEC_BACKEND=mock
+make up
+make seed
+make ask Q="Кто из покупателей нам должен и сколько?"
+make agent
+```
+
+The first `make up` pulls the model, `qwen2.5:7b` by default, about 4.7 GB.
+
+### Running 1C:Accounting
+
+1. Put the platform archive into `distr/` and set `ONEC_VERSION`, as in
+   [Getting started](#getting-started). The version must be one the configuration supports:
+   recent releases of 1C:Бухгалтерия предприятия 3.0 need 8.3.24 or newer.
+2. Put the infobase into `base/`: a dump `.dt`, for example the demo infobase that comes with
+   the configuration distribution, a file infobase `1Cv8.1CD` or a configuration file `.cf`,
+   and set its name:
+
+   ```sh
+   make env ACCOUNTING_INFOBASE=accounting.dt
+   make up
+   ```
+
+   On the first start the container restores the dump into the volume `accounting-data`, which
+   takes several minutes, and `make up` shows its progress. Later starts take the infobase from
+   the volume, the file in `base/` is no longer read. An infobase made from a `.cf` is empty:
+   open it in the web client once to let the configuration fill it in.
+3. Include the objects in the standard OData interface. 1C publishes over OData only the
+   objects listed in its composition, and by default the list is empty. Open the web client at
+   http://localhost:8314, then in 1C:Accounting «Администрирование → Синхронизация данных →
+   Настройки стандартного интерфейса OData» (the section shows the link once synchronization
+   is turned on there). Mark at least the catalogs Организации, Контрагенты,
+   ДоговорыКонтрагентов, Номенклатура, Склады, Валюты, КлассификаторЕдиницИзмерения and
+   ВидыНоменклатуры, the documents ПоступлениеТоваровУслуг, РеализацияТоваровУслуг,
+   ПоступлениеНаРасчетныйСчет and СписаниеСРасчетногоСчета, the chart of accounts Хозрасчетный
+   and the accounting register Хозрасчетный. The same form creates a user for OData.
+4. Give the MCP server that user and check the connection:
+
+   ```sh
+   make env ONEC_USER=odata ONEC_PASSWORD=secret
+   make up
+   ```
+
+   `make info` lists the entity sets it sees.
+
+`make seed` then adds the test data. The seed file `ai/seed/accounting.json` fills the fields
+1C:Accounting needs, such as the accounts of the documents, and leaves out the fields the
+infobase does not publish, so it suits different releases. If the configuration requires a field
+the file lacks, the object is reported with the message of 1C, and a document that cannot be
+posted stays unposted. The seed finds the objects it made before, so it can run again; another
+file is given with `make seed SEED=path/to/file.json`, and `ARGS=--dry-run` checks it without
+changes.
+
+If `make info` reports that OData answers 404 at
+`http://accounting:8314/odata/standard.odata`, the standalone server does not publish the
+interface. Its publication is set in the `http` section of the settings file of `ibsrv`, see
+[Standalone server](#standalone-server); `ibcmd server config init` prints a template with all
+the parameters for the platform version of the image. If the infobase is published elsewhere,
+the MCP server is pointed to it with `ONEC_ODATA_URL`.
+
+Without a license the thin client and the web client work with up to three sessions at once,
+see [Platform licenses](#platform-licenses). The OData requests of the MCP server need a free
+session too, so a web client left open takes one of them.
+
+### The MCP server
+
+The tools work with any configuration; the `accounting_*` ones expect the chart of accounts and
+the accounting register Хозрасчетный of 1C:Accounting.
+
+| Tool | Purpose |
+|---|---|
+| `onec_status` | The connection and the number of published entity sets. |
+| `onec_list_entities`, `onec_describe_entity` | The entity sets, their fields, tabular sections and virtual tables. |
+| `onec_query`, `onec_get`, `onec_search`, `onec_count` | Reading with `$filter`, `$select`, `$orderby`, `$top`, `$expand`. |
+| `onec_virtual_table` | Virtual tables of registers: `Balance`, `Turnovers`, `BalanceAndTurnovers`, `SliceLast`. |
+| `onec_create`, `onec_update`, `onec_post_document` | Creating and changing objects, posting documents. Turned off with `ONEC_MCP_ALLOW_WRITE=false`. |
+| `accounting_chart_of_accounts` | Account codes and names. |
+| `accounting_balances` | Balances by account at the end of a day. |
+| `accounting_trial_balance` | Opening balance, turnovers and closing balance by account for a period. |
+| `accounting_settlements` | Debts with counterparties on accounts 60, 62 and 76. |
+
+It also gives the prompt `accountant` with instructions for an accountant assistant.
+
+`make mcp-config` prints the settings for the clients. For Claude Code:
+
+```sh
+claude mcp add --transport http onec http://localhost:8000/mcp
+```
+
+The server listens only on `127.0.0.1` and has no authentication of its own: anyone who reaches
+it works with the infobase as the user in `ONEC_USER`. `MCP_BIND=0.0.0.0` opens it to the
+network, which needs a firewall or a reverse proxy with authentication.
+
+### Ollama and the model
+
+By default Ollama runs in the `ollama` container and the model runs on the CPU.
+`OLLAMA_GPU=nvidia` gives the container the NVIDIA GPUs through `compose.gpu.yaml`, which
+needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
+
+An Ollama already installed on the machine is used with `make env OLLAMA_MODE=host`. The agent
+reaches it at `host.docker.internal:11434`, so it must listen on all addresses rather than only
+on `localhost`:
+
+```sh
+sudo systemctl edit ollama   # add: [Service] Environment="OLLAMA_HOST=0.0.0.0"
+sudo systemctl restart ollama
+ollama pull qwen2.5:7b
+```
+
+Port 11434 is then open to the network, so it belongs behind a firewall.
+
+The model must support tool calling. `qwen2.5:7b` is a good balance for 16 GB of RAM;
+`qwen2.5:14b` or `qwen3:14b` answer better with a GPU, `qwen2.5:3b` suits a small machine.
+The model is changed with `make env OLLAMA_MODEL=qwen2.5:14b`, then `make model` pulls it.
+`OLLAMA_NUM_CTX` sets the context window, 16384 tokens by default.
+
+Example questions:
+
+- «Какие остатки на счетах 50 и 51?»
+- «Составь оборотно-сальдовую ведомость по счетам 60 и 62 за этот год»
+- «Какая выручка и себестоимость продаж за прошлый месяц?»
+- «Найди контрагента Ромашка и покажи его последние реализации»
+
+### Settings of the AI stack
+
+| Variable | Default | Description |
+|---|---|---|
+| `ONEC_BACKEND` | `1c` | `1c` runs the infobase on the platform, `mock` runs the mock of 1C:Accounting. |
+| `ACCOUNTING_INFOBASE` | `accounting.dt` | The file in `base/` the infobase is created from on the first start: `.dt`, `.1CD` or `.cf`. Empty for an empty infobase. |
+| `ACCOUNTING_PORT` | `8314` | The host port of the web client and OData. |
+| `ONEC_USER` / `ONEC_PASSWORD` | | The infobase user of the MCP server. Empty for an infobase without users. |
+| `ONEC_ODATA_URL` | `http://accounting:8314/odata/standard.odata` | The OData interface the MCP server works with. |
+| `ONEC_MCP_ALLOW_WRITE` | `true` | Whether the tools may create, change and post objects. |
+| `MCP_PORT` | `8000` | The host port of the MCP server. |
+| `OLLAMA_MODE` | `docker` | `docker` runs Ollama in the stack, `host` uses the one installed on the machine. |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | The model of the agent. |
+| `OLLAMA_GPU` | `none` | `nvidia` gives the Ollama container the NVIDIA GPUs. |
+| `OLLAMA_URL` | from `OLLAMA_MODE` | The Ollama of the agent, if it runs elsewhere. |
+| `OLLAMA_PORT` | `11434` | The host port of the Ollama container. |
+| `OLLAMA_NUM_CTX` | `16384` | The context window of the model in tokens. |
+| `PYTHON_IMAGE` | `python:3.12-slim` | The base image of the AI image, for example `public.ecr.aws/docker/library/python:3.12-slim` when Docker Hub limits pulls. |
+
+The sources of the MCP server, the agent, the seeder and the mock are in `ai/`. They are tested
+with `make test` in the image, or with `pip install -e 'ai[test]'` and `pytest ai/tests`
+on the machine.
 
 ## Changing the platform version
 

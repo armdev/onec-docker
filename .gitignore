@@ -2,6 +2,15 @@
 distr/*
 !distr/.gitkeep
 
+# Infobases (dumps, configurations) for the accounting service
+base/*
+!base/.gitkeep
+
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
 # Local settings
 .env
 compose.override.yaml

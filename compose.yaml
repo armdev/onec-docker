@@ -16,6 +16,24 @@ x-platform: &platform linux/amd64
 x-timezone: &timezone
   TZ: ${TZ:-Europe/Moscow}
 
+# The image of the MCP server, the seeder, the agent and the mock of 1C:Accounting.
+# It has no 1C platform and talks to the infobase over OData.
+x-ai: &ai
+  build:
+    context: ./ai
+    args:
+      PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+  image: ${IMAGE_NAMESPACE:-onec-devops}/onec-ai:latest
+  extra_hosts:
+    # An Ollama running on the host, see OLLAMA_URL
+    - host.docker.internal:host-gateway
+
+x-onec-odata: &onec-odata
+  TZ: ${TZ:-Europe/Moscow}
+  ONEC_ODATA_URL: ${ONEC_ODATA_URL:-http://accounting:8314/odata/standard.odata}
+  ONEC_USER: ${ONEC_USER:-}
+  ONEC_PASSWORD: ${ONEC_PASSWORD:-}
+
 # Only one of the services runs at a time, selected by COMPOSE_PROFILES in .env
 # or by name, such as 'docker compose up -d full'
 services:
@@ -98,7 +116,119 @@ services:
       args: *edt-build-args
     image: ${IMAGE_NAMESPACE:-onec-devops}/1cv8-full:${ONEC_VERSION}-edt-${EDT_VERSION:-}
 
+  # 1C:Бухгалтерия предприятия, or another configuration, on the standalone server ibsrv.
+  # It serves one file infobase over HTTP: the web client and the standard OData interface
+  # the MCP server works with. The infobase is created on the first start from the dump or
+  # the file in base/ named by ACCOUNTING_INFOBASE, see README, "AI agent for 1C:Accounting".
+  accounting:
+    extends: server
+    profiles: !override [accounting]
+    command: ibsrv
+    hostname: ${ACCOUNTING_HOSTNAME:-onec-accounting}
+    networks: !override
+      default:
+        aliases:
+          - accounting
+    environment:
+      ONEC_INFOBASE_SOURCE: ${ACCOUNTING_INFOBASE:+/seed/${ACCOUNTING_INFOBASE}}
+    # Only this machine reaches the infobase by default: the OData interface gives its data
+    ports: !override
+      - "${ACCOUNTING_BIND:-127.0.0.1}:${ACCOUNTING_PORT:-8314}:8314"
+    volumes: !override
+      - accounting-data:/home/usr1cv8/.1cv8
+      - licenses:/var/1C/licenses
+      - logs:/var/log/1C
+      - ./base:/seed:ro
+
+  # A mock of the OData interface of 1C:Accounting, to try the MCP server and the agent
+  # without the platform and a license. It takes the place of the accounting service.
+  accounting-mock:
+    <<: *ai
+    profiles: [mock]
+    command: [python, -m, onec_ai.mock.server]
+    hostname: onec-accounting-mock
+    networks:
+      default:
+        aliases:
+          - accounting
+    environment:
+      <<: *timezone
+      MOCK_STATE_FILE: /data/state.json
+      ONEC_MOCK_USER: ${ONEC_USER:-}
+      ONEC_MOCK_PASSWORD: ${ONEC_PASSWORD:-}
+    ports:
+      - "${ACCOUNTING_BIND:-127.0.0.1}:${ACCOUNTING_PORT:-8314}:8314"
+    volumes:
+      - mock-data:/data
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8314/')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # The MCP server: tools for AI agents over the OData interface of the infobase.
+  # Claude Code, Claude Desktop, Cursor and other MCP clients connect to http://localhost:8000/mcp
+  mcp:
+    <<: *ai
+    profiles: [ai]
+    command: [python, -m, onec_ai.mcp_server]
+    environment:
+      <<: *onec-odata
+      ONEC_MCP_ALLOW_WRITE: ${ONEC_MCP_ALLOW_WRITE:-true}
+      ONEC_MCP_MAX_ROWS: ${ONEC_MCP_MAX_ROWS:-50}
+      MCP_URL: http://localhost:8000/mcp
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+    ports:
+      - "${MCP_BIND:-127.0.0.1}:${MCP_PORT:-8000}:8000"
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8000), 2)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # Ollama with the local model of the agent. Not needed when an Ollama runs on the host,
+  # see OLLAMA_MODE. compose.gpu.yaml gives it an NVIDIA GPU.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: [CMD, ollama, list]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # The accountant agent: a chat on the Ollama model that uses the tools of the MCP server.
+  # Started on demand: make agent, or docker compose run --rm agent
+  agent:
+    <<: *ai
+    profiles: [agent]
+    command: [python, -m, onec_ai.agent]
+    stdin_open: true
+    tty: true
+    environment:
+      MCP_URL: http://mcp:8000/mcp
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-16384}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-12}
+
 volumes:
   srv-data:
   licenses:
   logs:
+  accounting-data:
+  mock-data:
+  ollama:
